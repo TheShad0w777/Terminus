@@ -16,19 +16,24 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Xcode info
+      - name: Select Xcode 27.2
         run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           xcodebuild -list -project demo/Demo.xcodeproj
 
-      - name: Build Demo for iPhone
+      - name: Audit Demo target
+        run: python3 demo/tests/audit_static.py
+
+      - name: Build Demo
         run: |
           set -o pipefail
           xcodebuild \
@@ -51,12 +56,17 @@ jobs:
             -type d -print -quit)"
 
           test -n "$APP_PATH"
-
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/Demo.app
 
           ditto -c -k --sequesterRsrc --keepParent \
             Payload Terminus-Demo-unsigned.ipa
+
+      - name: Verify IPA
+        run: |
+          test -s Terminus-Demo-unsigned.ipa
+          unzip -l Terminus-Demo-unsigned.ipa | grep -q 'Payload/Demo.app/Info.plist'
+          shasum -a 256 Terminus-Demo-unsigned.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
