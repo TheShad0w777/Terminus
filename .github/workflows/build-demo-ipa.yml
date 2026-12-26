@@ -1,0 +1,69 @@
+
+name: Build Terminus Demo IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "demo/**"
+      - "sources/**"
+      - "resources/**"
+      - "third_party/**"
+      - ".github/workflows/build-demo-ipa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode info
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project demo/Demo.xcodeproj
+
+      - name: Build Demo for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project demo/Demo.xcodeproj \
+            -scheme Demo \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            clean build | tee build.log
+
+      - name: Package IPA
+        run: |
+          APP_PATH="$(find ~/Library/Developer/Xcode/DerivedData \
+            -path '*/Build/Products/Release-iphoneos/Demo.app' \
+            -type d -print -quit)"
+
+          test -n "$APP_PATH"
+
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Demo.app
+
+          ditto -c -k --sequesterRsrc --keepParent \
+            Payload Terminus-Demo-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-Demo-IPA
+          path: |
+            Terminus-Demo-unsigned.ipa
+            build.log
+          if-no-files-found: error
+          retention-days: 7
